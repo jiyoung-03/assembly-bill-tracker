@@ -56,7 +56,7 @@ GitHub Actions가 매주 화~토 오전 위 파이프라인의 수집·갱신 �
 
 `sync_bills()`가 신규 법안 수집(Track A)을 먼저 실행한 뒤, 진행중 법안 갱신(Track B)을 실행합니다.
 
-![Pipeline Diagram](docs/screenshots/pipline_diagran.png)
+![Pipeline Diagram](docs/screenshots/pipline_diagram.png)
 
 **Track A — 신규 법안 수집** (`sync_new_bills`): 1차 API를 최신순으로 페이지 단위 순회하며, 신규 법안만 순차로 상세 수집·AI 요약 후 저장합니다.
 
