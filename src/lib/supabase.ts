@@ -136,10 +136,17 @@ export interface BillSearch {
   category?:     string[]
 }
 
-// scrapers/utils/ai_client.py ASSEMBLY_CATEGORY_BILL 카테고리 목록과 동일
+// docs/categories creation.sql의 categories 테이블과 동일한 23개 값이어야 함
+// (scrapers/utils/ai_client.py의 ASSEMBLY_BILL/ASSEMBLY_CATEGORY_BILL 프롬프트는
+//  17개만 허용하도록 되어 있어 이 목록과 어긋나 있음 — 별도 정리 필요)
 export const BILL_CATEGORIES = [
-  '경제', '노동', '교육', '복지', '환경', '국방', '외교', '산업',
-  '과학기술', '교통', '금융', '부동산', '의료', '문화', '행정', '사법', '미분류',
+  '경제', '노동', '교육', '복지', '환경',
+  '국방', '안전', '외교',
+  '산업', '농업', '과학기술', '교통', '통신',
+  '금융', '세금', '소비자 보호', '부동산',
+  '의료', '문화', '관광',
+  '행정', '사법',
+  '미분류',
 ] as const
 
 const CLOSED_STATUSES = ['가결', '부결', '철회', '공포', '폐기']

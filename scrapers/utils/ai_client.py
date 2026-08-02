@@ -87,6 +87,35 @@ FOREIGN_NEWS = PromptConfig(
     user_template="다음 BBC 기사를 분석해 주세요.\n\n제목: {title}\n\n본문:\n{content}",
 )
 
+# docs/categories creation.sql의 categories 테이블 / src/lib/supabase.ts의 BILL_CATEGORIES와
+# 반드시 동일한 23개여야 함 — 여기 한 곳만 고치면 두 프롬프트와 validate_category()가 함께 갱신됨
+BILL_CATEGORIES = (
+    "경제", "노동", "교육", "복지", "환경",
+    "국방", "안전", "외교",
+    "산업", "농업", "과학기술", "교통", "통신",
+    "금융", "세금", "소비자 보호", "부동산",
+    "의료", "문화", "관광",
+    "행정", "사법",
+    "미분류",
+)
+_CATEGORY_LIST_TEXT = "\n".join(BILL_CATEGORIES)
+
+
+def validate_category(category: str | None) -> str | None:
+    """
+    AI가 반환한 category 값을 BILL_CATEGORIES 기준으로 검증한다.
+    - 값이 없으면(AI 미실행 등) None 유지 — "아직 분류 안 됨"과 구분
+    - 값이 있는데 목록에 없으면(AI 환각) '미분류'로 대체 — categories 테이블 FK 위반 방지
+    """
+    if not category:
+        return None
+    category = category.strip()
+    if category in BILL_CATEGORIES:
+        return category
+    print(f"  [경고] 알 수 없는 카테고리 '{category}' → '미분류'로 대체")
+    return "미분류"
+
+
 ASSEMBLY_BILL = PromptConfig(
     label="국회 법률안 요약",
     system=(
@@ -97,25 +126,11 @@ ASSEMBLY_BILL = PromptConfig(
         "- 정치적 의견이나 가치판단을 하지 않는다.\n"
         "- 쉬운 표현을 사용한다.\n"
         "- 지정된 출력 형식을 반드시 따른다.\n"
-        "- 제공된 내용을 대표하는 카테고리를 반드시 아래 중 하나만 선택한다.\n"
-        "[카테고리]\n"
-        "경제\n"
-        "노동\n"
-        "교육\n"
-        "복지\n"
-        "환경\n"
-        "국방\n"
-        "외교\n"
-        "산업\n"
-        "과학기술\n"
-        "교통\n"
-        "금융\n"
-        "부동산\n"
-        "의료\n"
-        "문화\n"
-        "행정\n"
-        "사법\n"
-        "미분류"
+        "- 제공된 내용을 대표하는 카테고리를 반드시 아래 목록에 있는 표기 그대로 정확히 하나만 선택한다.\n"
+        "- 아래 목록에 없는 카테고리를 새로 만들거나, 목록 항목을 조합·변형해서 출력하지 않는다.\n"
+        "- 어느 카테고리에도 명확히 속하지 않으면 '미분류'를 선택한다.\n"
+        "[카테고리] (이 23개 외에는 절대 출력 금지)\n"
+        f"{_CATEGORY_LIST_TEXT}"
     ),
     user_template=(
         "다음은 대한민국 국회에 발의된 법률안의 제안이유 및 주요내용입니다.\n\n"
@@ -126,7 +141,7 @@ ASSEMBLY_BILL = PromptConfig(
         "- 각 항목은 한 문장\n"
         "- 법안 내용만 근거로 작성\n"
         "- 효과와 고려사항은 가능성을 표현\n\n"
-        "제안이유 및 주요내용을 대표하는 카테고리를 선택하세요.\n"
+        "제안이유 및 주요내용을 대표하는 카테고리를 시스템 메시지의 [카테고리] 목록 중에서만 선택하세요.\n"
         "반드시 아래 JSON 형식으로만 반환하세요.\n"
         '{{"reason": "발의이유", "summary": "핵심내용", "benefit": "기대효과", "consideration": "고려사항", "category":"카테고리"}}'
     ),
@@ -141,29 +156,16 @@ ASSEMBLY_CATEGORY_BILL = PromptConfig(
         "다음 규칙을 따른다.\n\n"
         "- 제공된 내용만 사용한다.\n"
         "- 사실을 추측하지 않는다.\n"
-        "- 제공된 내용을 대표하는 카테고리를 반드시 아래 중 하나만 선택한다.\n"
-        "[카테고리]\n"
-        "경제\n"
-        "노동\n"
-        "교육\n"
-        "복지\n"
-        "환경\n"
-        "국방\n"
-        "외교\n"
-        "산업\n"
-        "과학기술\n"
-        "교통\n"
-        "금융\n"
-        "부동산\n"
-        "의료\n"
-        "문화\n"
-        "행정\n"
-        "사법"
+        "- 제공된 내용을 대표하는 카테고리를 반드시 아래 목록에 있는 표기 그대로 정확히 하나만 선택한다.\n"
+        "- 아래 목록에 없는 카테고리를 새로 만들거나, 목록 항목을 조합·변형해서 출력하지 않는다.\n"
+        "- 어느 카테고리에도 명확히 속하지 않으면 '미분류'를 선택한다.\n"
+        "[카테고리] (이 23개 외에는 절대 출력 금지)\n"
+        f"{_CATEGORY_LIST_TEXT}"
     ),
     user_template=(
         "다음은 대한민국 국회에 발의된 법률안의 제안이유 및 주요내용입니다.\n\n"
         "{content}\n\n"
-        "제안이유 및 주요내용을 대표하는 카테고리를 선택하세요.\n"
+        "제안이유 및 주요내용을 대표하는 카테고리를 시스템 메시지의 [카테고리] 목록 중에서만 선택하세요.\n"
         "반드시 아래 JSON 형식으로만 반환하세요.\n"
         '{{"category":"카테고리"}}'
     ),
