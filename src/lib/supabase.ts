@@ -90,7 +90,7 @@ export interface AssemblySeat {
 }
 
 export async function fetchAssemblySeats(): Promise<AssemblySeat[]> {
-  // assembly_seat는 RLS로 anon 접근이 막혀 있으므로 서버 전용 service_role 클라이언트 사용
+  // assembly_seat는 members(현직) 기반 뷰 — 조회 시점에 정당별 의석을 계산 (docs/members creation.sql)
   const serverClient = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,

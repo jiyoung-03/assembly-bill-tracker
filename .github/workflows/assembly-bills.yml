@@ -27,8 +27,22 @@ jobs:
       - name: 의존성 설치
         run: pip install -r scrapers/requirements.txt
 
+      # 신규 법안의 발의자(bill_proposers)가 members를 외래키로 참조하므로 의안 동기화보다 먼저 실행
+      # 실패해도 의안 동기화는 계속 진행 (전날까지의 members로 발의자 저장, 없는 의원코드는 경고)
+      - name: 국회의원·당적 이력 동기화 (assembly_members.py)
+        continue-on-error: true
+        run: python scrapers/api/assembly_members.py
+
       - name: 국회 의안 동기화 (assembly_bill.py)
         run: python scrapers/api/assembly_bill.py
 
+      # Track A에서 저장 실패·의원 미등록으로 발의자가 빠진 법안 보완. 실패해도 통계 집계는 진행
+      - name: 법안 발의자 보완 (backfill_bill_proposers.py)
+        continue-on-error: true
+        run: python scrapers/api/backfill_bill_proposers.py
+
       - name: 발의안 일별 통계 집계 (assembly_initiative_statistic.py)
         run: python scrapers/api/assembly_initiative_statistic.py
+
+      - name: 정당×카테고리 통계 집계 (party_category_statistic.py)
+        run: python scrapers/api/party_category_statistic.py

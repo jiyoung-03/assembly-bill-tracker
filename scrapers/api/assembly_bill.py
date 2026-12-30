@@ -3,7 +3,8 @@
 =====================
 Track A — 신규 법안 수집:
   1차 API에서 최신순으로 페이지를 받아, 페이지 전체가 DB에 존재하면 중단.
-  신규 법안만 2·3차 API + AI 요약 후 DB 삽입.
+  신규 법안만 2·3차 API + AI 요약 후 DB 삽입. 발의자 의원코드는 bill_proposers에 함께 저장
+  (실패한 법안은 backfill_bill_proposers.py가 이후 단계에서 보완).
 
 Track B — 진행중 법안 상태 갱신:
   DB에서 미확정(status NOT IN 확정값) 법안 조회 → 3차 API로 상태만 갱신. AI 없음.
@@ -26,6 +27,7 @@ from utils.ai_client import call_openai, ASSEMBLY_BILL
 from utils.supabase_client import (
     get_existing_bill_nos, get_pending_bills,
     save_bill, diff_bill_update, upsert_bill_updates,
+    build_bill_proposer_rows, get_member_codes, save_bill_proposers,
 )
 
 BILL_LIST_URL    = "https://open.assembly.go.kr/portal/openapi/nzmimeepazxkubdpn"
@@ -122,6 +124,14 @@ def sync_new_bills(page_size: int = 20) -> int:
 
     print("\n[Track A] 신규 법안 수집 시작")
     inserted = 0
+    # 의원 정보 조회가 실패해도 법안 수집은 계속 진행 (발의자는 이번 실행에서만 건너뜀)
+    try:
+        member_codes: set[str] | None = get_member_codes()
+    except Exception as e:
+        print(f"  [경고] members 조회 실패 — 이번 실행은 발의자 저장을 건너뜀: {e}")
+        member_codes = None
+    missing_codes: set[str] = set()
+    proposer_failed: list[str] = []
 
     for page in count(1):
         print(f"  [1차 API] 페이지 {page} 요청 중...")
@@ -177,11 +187,28 @@ def sync_new_bills(page_size: int = 20) -> int:
             }
             if save_bill(record):
                 inserted += 1
+                if member_codes is None:
+                    proposer_failed.append(bill_no)
+                    continue
+                proposer_rows = build_bill_proposer_rows(
+                    bill_id, bill.get("RST_MONA_CD", ""), bill.get("PUBL_MONA_CD", ""),
+                )
+                try:
+                    _, missing = save_bill_proposers(proposer_rows, member_codes)
+                    missing_codes |= missing
+                except Exception as e:
+                    print(f"    [경고] 발의자 저장 실패 ({bill_no}): {e}")
+                    proposer_failed.append(bill_no)
 
         if not new_bills:
             print("  페이지 전체가 기존 법안 → 이후 페이지 건너뜀")
             break
 
+    if proposer_failed:
+        print(f"  [경고] 발의자를 저장하지 못한 법안 {len(proposer_failed)}건: {proposer_failed}")
+    if missing_codes:
+        print(f"  [경고] members에 없는 의원코드 {len(missing_codes)}개는 bill_proposers에서 제외: "
+              f"{sorted(missing_codes)} — 해당 법안은 backfill_bill_proposers.py 단계에서 자동 보완")
     print(f"[Track A 완료] 신규 저장: {inserted}건")
     return inserted
 

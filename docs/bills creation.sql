@@ -123,10 +123,4 @@ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 CREATE INDEX idx_bills_weekly_statistics_date_category
   ON bills_weekly_statistics(date, category);
 
-create table assembly_seat (
-poly_group_nm text,
-poly_nm text,
-region text,
-representative text,
-sum int4,
-per int4)
+-- assembly_seat: members 기반 뷰로 대체됨 → docs/members creation.sql 참고

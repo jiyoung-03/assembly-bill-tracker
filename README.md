@@ -104,7 +104,9 @@ scrapers/                        # 국회 Open API 수집 + AI 요약 (Python)
   api/
     assembly_bill.py             # 법률안 수집 및 상태 갱신
     assembly_initiative_statistic.py  # 카테고리별 일별 통계 집계
-    assembly_seats.py            # 국회 의석 현황 수집
+    assembly_members.py          # 국회의원 · 당적 이력 동기화 (의석 현황은 members 기반 뷰)
+    backfill_bill_proposers.py   # 발의자가 없는 법안의 발의자 보완
+    party_category_statistic.py  # 정당 × 카테고리 월별 통계 집계
   utils/
     ai_client.py                 # OpenAI 요약/분류 프롬프트
     supabase_client.py           # Supabase 저장/조회

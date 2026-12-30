@@ -255,6 +255,68 @@ def save_bill(bill: dict) -> bool:
         return False
 
 
+# ==============================================================================
+# 법안-발의자 연결 (bill_proposers 테이블)
+# ==============================================================================
+
+def build_bill_proposer_rows(bill_id: str, rst_mona_cd: str, publ_mona_cd: str) -> list[dict]:
+    """1차 API의 RST_MONA_CD / PUBL_MONA_CD(쉼표 구분)를 bill_proposers 행으로 변환. 순수 함수.
+    API 명단 순서를 ord로 보존하고, 대표발의자와 공동발의자에 같은 코드가 있으면 대표발의로 1번만 넣습니다.
+    """
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for role, raw in (("rst", rst_mona_cd), ("publ", publ_mona_cd)):
+        for ord_, code in enumerate(c.strip() for c in (raw or "").split(",")):
+            if code and code not in seen:
+                seen.add(code)
+                rows.append({"bill_id": bill_id, "mona_cd": code, "role": role, "ord": ord_})
+    return rows
+
+
+def select_all(table: str, columns: str, order: str) -> list[dict]:
+    """테이블 전체를 페이지 단위로 끝까지 조회. Supabase는 .limit() 값과 무관하게 요청당 최대 1000행만
+    반환하므로 전체가 필요한 조회는 반드시 이 함수를 씁니다. order는 페이지 경계가 흔들리지 않도록
+    유일한 컬럼(PK)을 지정합니다. 오류 시 예외를 그대로 올립니다."""
+    rows: list[dict] = []
+    client = _get_client()
+    for start in count(0, _PAGE_SIZE):
+        page = (
+            client.table(table).select(columns).order(order)
+            .range(start, start + _PAGE_SIZE - 1).execute()
+        ).data or []
+        rows.extend(page)
+        if len(page) < _PAGE_SIZE:
+            return rows
+
+
+def get_member_codes() -> set[str]:
+    """members 테이블의 mona_cd 전체 집합."""
+    return {row["mona_cd"] for row in select_all("members", "mona_cd", "mona_cd")}
+
+
+def save_bill_proposers(rows: list[dict], member_codes: set[str]) -> tuple[int, set[str]]:
+    """bill_proposers에 삽입(이미 있으면 건너뜀). (저장 건수, members에 없는 코드 집합)을 반환합니다.
+
+    법안 단위로 전부 아니면 전무: 발의자 중 하나라도 members에 없으면 그 법안의 발의자는 하나도 넣지 않습니다.
+    일부만 들어가면 "발의자가 없는 법안"으로 잡히지 않아 영영 보완되지 않기 때문입니다.
+    빠진 법안은 매일 backfill_bill_proposers.py가 bills_without_proposers()로 찾아 다시 채웁니다.
+    """
+    missing = {r["mona_cd"] for r in rows if r["mona_cd"] not in member_codes}
+    skipped_bills = {r["bill_id"] for r in rows if r["mona_cd"] in missing}
+    valid = [r for r in rows if r["bill_id"] not in skipped_bills]
+    saved = 0
+    client = _get_client()
+    for i in range(0, len(valid), _UPSERT_CHUNK_SIZE):
+        chunk = valid[i:i + _UPSERT_CHUNK_SIZE]
+        result = (
+            client.table("bill_proposers")
+            .upsert(chunk, on_conflict="bill_id,mona_cd", ignore_duplicates=True)
+            .execute()
+        )
+        saved += len(result.data or [])
+    return saved, missing
+
+
 def get_bills_without_category() -> list[dict]:
     """category가 NULL인 bills 목록(bill_id, bill_name, summary) 반환."""
     try:
