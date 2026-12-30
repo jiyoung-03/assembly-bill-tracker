@@ -10,6 +10,7 @@ origin_url UNIQUE 제약조건 기반 upsert로 중복을 처리합니다.
 """
 
 import os
+from itertools import count
 from supabase import create_client, Client
 from dotenv import load_dotenv
 
@@ -167,9 +168,9 @@ def get_existing_bill_nos(bill_nos: list[str]) -> set[str]:
         return set()
 
 
-# _derive_update_fields()가 갱신하는 컬럼과 동일 — 변경 여부 비교에 사용
+# _derive_update_fields()가 갱신하는 컬럼 + upsert에 필요한 NOT NULL 컬럼(bill_no, bill_name)
 _PENDING_BILL_COLUMNS = (
-    "bill_id,bill_no,status,committee,"
+    "bill_id,bill_no,bill_name,status,committee,"
     "jrcmit_cmmt_dt,jrcmit_prsnt_dt,jrcmit_proc_dt,jrcmit_proc_rslt,"
     "law_cmmt_dt,law_prsnt_dt,law_proc_dt,law_proc_rslt,"
     "rgs_prsnt_dt,rgs_rsln_dt,rgs_conf_rslt,"
@@ -177,17 +178,28 @@ _PENDING_BILL_COLUMNS = (
 )
 
 
+_PAGE_SIZE = 1000
+
+
 def get_pending_bills() -> list[dict]:
-    """status가 확정되지 않은 법안 목록 반환 (변경 여부 비교를 위해 갱신 대상 컬럼 전체 포함)."""
+    """status가 확정되지 않은 법안 목록 반환 (변경 여부 비교를 위해 갱신 대상 컬럼 전체 포함).
+    Supabase는 요청당 최대 1000행만 반환하므로 range로 끝까지 페이지 단위 조회합니다.
+    """
+    rows: list[dict] = []
     try:
-        result = (
-            _get_client()
-            .table("bills")
-            .select(_PENDING_BILL_COLUMNS)
-            .not_.in_("status", list(FINAL_BILL_STATUSES))
-            .execute()
-        )
-        return result.data or []
+        for start in count(0, _PAGE_SIZE):
+            page = (
+                _get_client()
+                .table("bills")
+                .select(_PENDING_BILL_COLUMNS)
+                .not_.in_("status", list(FINAL_BILL_STATUSES))
+                .order("bill_id")
+                .range(start, start + _PAGE_SIZE - 1)
+                .execute()
+            ).data or []
+            rows.extend(page)
+            if len(page) < _PAGE_SIZE:
+                return rows
     except Exception as e:
         print(f"  [Supabase] 진행중 의안 조회 오류: {e}")
         return []
@@ -311,22 +323,33 @@ def diff_bill_update(bill_id: str, detail: dict, existing: dict) -> dict | None:
     """existing(get_pending_bills로 조회한 현재 DB 값)과 비교해 달라진 필드가
     있으면 bill_id를 포함한 전체 row dict를, 없으면 None을 반환합니다.
     DB I/O 없음 — ThreadPoolExecutor 등에서 병렬로 호출해도 안전합니다.
+
+    bill_no/bill_name은 값이 바뀌지 않지만 반드시 포함해야 합니다. upsert(INSERT ... ON CONFLICT)는
+    충돌 여부와 관계없이 NOT NULL 제약을 먼저 검사하므로, 빠지면 모든 갱신이 23502 오류로 실패합니다.
     """
     data = _derive_update_fields(detail)
     if all(existing.get(k) == v for k, v in data.items()):
         return None
-    return {"bill_id": bill_id, **data}
+    return {
+        "bill_id":   bill_id,
+        "bill_no":   existing["bill_no"],
+        "bill_name": existing["bill_name"],
+        **data,
+    }
 
 
 _UPSERT_CHUNK_SIZE = 500
 
 
 def upsert_bill_updates(rows: list[dict]) -> int:
-    """변경된 row들을 청크 단위로 묶어 upsert. 성공적으로 반영된 row 수 반환."""
+    """변경된 row들을 청크 단위로 묶어 upsert. 성공적으로 반영된 row 수 반환.
+    한 청크라도 실패하면 나머지 청크까지 시도한 뒤 RuntimeError를 발생시켜 워크플로를 실패 처리합니다.
+    """
     if not rows:
         return 0
 
     total = 0
+    failed = 0
     client = _get_client()
     for i in range(0, len(rows), _UPSERT_CHUNK_SIZE):
         chunk = rows[i:i + _UPSERT_CHUNK_SIZE]
@@ -336,5 +359,8 @@ def upsert_bill_updates(rows: list[dict]) -> int:
             total += n
             print(f"  [Supabase] 갱신 완료: {n}건 (청크 {i // _UPSERT_CHUNK_SIZE + 1})")
         except Exception as e:
+            failed += len(chunk)
             print(f"  [Supabase] 갱신 오류 (청크 {i // _UPSERT_CHUNK_SIZE + 1}): {e}")
+    if failed:
+        raise RuntimeError(f"의안 갱신 실패: {failed}건 (성공 {total}건)")
     return total
