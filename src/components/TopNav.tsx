@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 
 const BILL_NAV = [
   { href: '/bills',        label: '홈' },
+  { href: '/bills/stats',  label: '통계' },
   { href: '/bills/all',    label: '전체 발의안' },
   { href: '/bills/active', label: '진행중인 법' },
   { href: '/bills/closed', label: '종료된 법' },
