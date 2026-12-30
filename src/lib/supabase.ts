@@ -101,7 +101,7 @@ export async function fetchAssemblySeats(): Promise<AssemblySeat[]> {
   return data ?? []
 }
 
-export type PeriodStats = { total: number; active: number; passed: number; rejected: number }
+export type PeriodStats = { active: number; passed: number; rejected: number }
 
 export const BILL_PAGE_SIZE = 10
 

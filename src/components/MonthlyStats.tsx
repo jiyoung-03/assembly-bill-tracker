@@ -18,12 +18,7 @@ export default function MonthlyStats({ initial }: { initial: { current: PeriodSt
         </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-center">
-          <p className="text-2xl font-bold text-slate-700">{current.total.toLocaleString()}</p>
-          <p className="text-xs text-slate-500 mt-1">전체</p>
-        </div>
-
+      <div className="grid grid-cols-3 gap-3 mb-8">
         <Link
           href={`/bills/active?dateField=propose_dt&dateFrom=${start}&dateTo=${end}`}
           className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-center hover:bg-blue-100 active:bg-blue-200 transition-colors"

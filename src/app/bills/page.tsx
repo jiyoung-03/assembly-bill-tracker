@@ -33,7 +33,7 @@ async function fetchStats(): Promise<{ current: PeriodStats; start: string; end:
   ])
 
   const mk = (a: number, p: number, r: number): PeriodStats =>
-    ({ active: a, passed: p, rejected: r, total: a + p + r })
+    ({ active: a, passed: p, rejected: r })
 
   return { current: mk(a ?? 0, p ?? 0, r ?? 0), start, end }
 }
